@@ -82,3 +82,46 @@ Ini tools/software yg gw pake, yg dicontohin orang lain bisa beda atau sama, tp 
 	```
 	containerd config default | sed 's/SystemdCgroup = false/SystemdCgroup = true/' | sed 's/sandbox_image = "registry.k8s.io\/pause:3.6"/sandbox_image = "registry.k8s.io\/pause:3.9"/' | sudo tee /etc/containerd/config.toml
 	```
+11. Install kubectl, kubeadm, dan kubelet:
+	```
+	sudo apt-get update
+	sudo apt-get install -y apt-transport-https ca-certificates curl gnupg
+	
+	curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.37/deb/Release.key | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+	sudo chmod 644 /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+	echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.37/deb/ /' | sudo tee /etc/apt/sources.list.d/kubernetes.list
+	sudo chmod 644 /etc/apt/sources.list.d/kubernetes.list
+
+
+	sudo apt-get update
+	sudo apt-get install -y kubeadm kubelet kubectl
+	```
+12. Dari titik ini, instalasinya cukup di VM **Control Plane**, jangan diinstal di VM **Worker**. Yang mau dilakuin di sini yaitu ngeinisialisasi **Control Plane** nya, di sini flag `--pod-network-cidr=10.200.0.0/16` tujuannya untuk ngasih IP untuk pod yang ada nantinya, terus flag `--apiserver-advertise-address=<<IP ADDRESS>>` itu buat nunjuk VM mana yg nantinya bakal jadi **Control Plane**.
+	```
+	sudo kubeadm init --pod-network-cidr=10.200.0.0/16 --apiserver-advertise-address=<<IP ADDRESS>>
+	```
+13. Setelah beres, lanjut command ini:
+	```
+	mkdir -p $HOME/.kube
+	sudo cp -i /etc/kubernetes/admin.conf $HOME/.kube/config
+	sudo chown $(id -u):$(id -g) $HOME/.kube/config
+	```
+14. Waktu udah selesai pake command `sudo kubeadm init`, di situ ditulis kalo mau ngejoin **Worker** supaya ikut cluster, harus pake command `kubeadm join ...`, itu tinggal copas aja commandnya, dan jalanin di VM **Worker**, jangan lupa pake `sudo`.
+15. Buat CNI (Container Network Interface) nya, gw pake namanya **Calico**, sebenernya ada banyak alternatifnya, tapi yang ini gw pake karena katanya ini sesuai kalo kebutuhannya untuk production. Instalasi Calico **CUKUP DI CONTROL PLANE AJA**.
+	```
+	kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.28.0/manifests/tigera-operator.yaml
+
+	curl -O https://raw.githubusercontent.com/projectcalico/calico/v3.28.0/manifests/custom-resources.yaml
+
+	```
+16. Abis itu, edit `custom-resources.yaml` yang barusan didownload, cari bagian `cidr:` dan ganti nilainya dari default jadi `10.200.0.0/16` (biar sesuai dengan yang dipake di `kubeadm init`). Setelah diedit, tinggal apply:
+	```
+	kubectl create -f custom-resources.yaml
+	```
+17. Ketika udah setting Calico, lu bisa pantau progressnya pake comand `watch kubectl get pods -n calico-system`, dia bakal refresh 2 detik, tunggu aja sampe semua statusnya `Running`
+18. Buat ngecek kalo **Control Panel** dan **Worker**nya udah jalan, pake command `kubectl get nodes`. Kalo udh `Running` semua, itu udah aman.
+10. Kube perlu pake yg namanya **cgroup**,  intinya ini tuh fitur kernel Linux yang fungsinya ngatur dan ngebatasi resource (CPU, Memory, I/O, Disk, dll). Jadi dialah yg ngeisolasi resource antar pod, maupun pod dengan proses sistem lain, buat ngaturnya pake command ini:
+	```
+	containerd config default | sed 's/SystemdCgroup = false/SystemdCgroup = true/' | sed 's/sandbox_image = "registry.k8s.io\/pause:3.6"/sandbox_image = "registry.k8s.io\/pause:3.9"/' | sudo tee /etc/containerd/config.toml
+	```
